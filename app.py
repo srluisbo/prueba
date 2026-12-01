@@ -23,6 +23,7 @@ Ejecutar con:  streamlit run app.py
 """
 
 import io
+import os
 import re
 import unicodedata
 from datetime import datetime
@@ -203,6 +204,16 @@ def leer_archivo(archivo_bytes: bytes, nombre: str) -> pd.DataFrame:
                 continue
     buffer.seek(0)
     return pd.read_csv(buffer)
+
+
+def exportar_csv_a_disco(df: pd.DataFrame, carpeta: str, nombre_archivo: str) -> str:
+    """Guarda el DataFrame como CSV en una carpeta del servidor y devuelve la ruta."""
+    os.makedirs(carpeta, exist_ok=True)
+    if not nombre_archivo.lower().endswith(".csv"):
+        nombre_archivo += ".csv"
+    ruta = os.path.join(carpeta, nombre_archivo)
+    df.to_csv(ruta, index=False, encoding="utf-8-sig")
+    return ruta
 
 
 # ----------------------------------------------------------------------------
@@ -633,3 +644,40 @@ with tab_descarga:
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True,
     )
+
+    st.divider()
+    st.subheader("Generar archivo CSV de salida en el servidor")
+    st.caption(
+        "Además de la descarga en el navegador, esto guarda un archivo .csv "
+        "real en la carpeta indicada, en el servidor donde corre la app."
+    )
+    cg1, cg2 = st.columns(2)
+    with cg1:
+        carpeta_salida = st.text_input("Carpeta de salida", value="salidas_csv", key="carpeta_salida")
+    with cg2:
+        marca_tiempo = datetime.now().strftime("%Y%m%d_%H%M%S")
+        nombre_salida = st.text_input("Nombre del archivo", value=f"datos_procesados_{marca_tiempo}.csv", key="nombre_salida")
+
+    if st.button("📤 Generar archivo CSV de salida", key="btn_generar_csv", use_container_width=True):
+        ruta_guardada = exportar_csv_a_disco(df, carpeta_salida, nombre_salida)
+        registrar_cambio(f"Archivo de salida generado: {ruta_guardada}")
+        st.success(f"Archivo CSV de salida generado en: `{ruta_guardada}`")
+
+    # Mostrar los archivos de salida ya generados, si existen
+    if os.path.isdir(carpeta_salida):
+        archivos_previos = sorted(
+            [f for f in os.listdir(carpeta_salida) if f.lower().endswith(".csv")],
+            reverse=True,
+        )
+        if archivos_previos:
+            st.caption("Archivos de salida generados en esta sesión:")
+            for nombre_f in archivos_previos:
+                ruta_f = os.path.join(carpeta_salida, nombre_f)
+                with open(ruta_f, "rb") as fh:
+                    st.download_button(
+                        f"⬇️ {nombre_f}",
+                        data=fh.read(),
+                        file_name=nombre_f,
+                        mime="text/csv",
+                        key=f"descarga_previa_{nombre_f}",
+                    )
